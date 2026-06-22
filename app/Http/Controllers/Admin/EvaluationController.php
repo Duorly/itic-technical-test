@@ -23,16 +23,34 @@ class EvaluationController extends Controller
         private EvaluationScoringService $scoring,
     ) {}
 
-    public function index()
+    public function index(Request $request)
     {
         Gate::authorize('manage-evaluations');
 
+        $query = $this->scopedQuery()
+            ->with(['classroom.academicLevel'])
+            ->withCount(['questions', 'attempts'])
+            ->when($request->search, function ($q, $search) {
+                $q->where(function ($query) use ($search) {
+                    $query->where('title', 'like', "%{$search}%")
+                        ->orWhere('subject', 'like', "%{$search}%")
+                        ->orWhereHas('classroom', function ($q) use ($search) {
+                            $q->where('name', 'like', "%{$search}%");
+                        });
+                });
+            })
+            ->when($request->status, function ($q, $status) {
+                if ($status === 'published') {
+                    $q->where('is_published', true);
+                } elseif ($status === 'draft') {
+                    $q->where('is_published', false);
+                }
+            })
+            ->latest();
+
         return Inertia::render('Admin/Evaluations/Index', [
-            'evaluations' => $this->scopedQuery()
-                ->with(['classroom.academicLevel'])
-                ->withCount(['questions', 'attempts'])
-                ->latest()
-                ->paginate(20),
+            'evaluations' => $query->paginate(20)->withQueryString(),
+            'filters' => $request->only('search', 'status'),
         ]);
     }
 
